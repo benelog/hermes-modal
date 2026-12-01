@@ -84,8 +84,7 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - If the repository was clean at the start and the edit may conflict with recent remote knowledge-base updates, prefer `git pull --rebase origin master` before editing or immediately before final verification to reduce post-commit conflicts.
 
 7. **Commit and push by default**
-   - Discover the actual remote default branch before pulling/pushing (`git ls-remote --symref origin HEAD` and `git ls-remote --heads origin`); the examples below use `master`, but devnote may use `main`. Substitute the verified branch.
-   - Check for existing local-only commits (`git rev-list --left-right --count HEAD...origin/<branch>`). A clean worktree can still contain unrelated unpublished commits. Do not push these implicitly: create a separate task branch/worktree from the verified remote tip and push only the scoped change with `git push origin HEAD:<branch>`.
+   - Discover the live default branch with `git ls-remote --symref origin HEAD` before pulling/pushing; the `master` examples below are placeholders, not a requirement. Both devnote and wiki may use `main` while local tracking still points to deleted `master`. If the checked-out branch is stale or unrelated, create a detached worktree from the fetched default branch rather than merging unrelated local history into it; push with `HEAD:<default-branch>`.
    - Configure repo identity if missing:
      - `git config user.name "Sanghyuk Jung"`
      - `git config user.email "benelog@gmail.com"`
