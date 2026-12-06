@@ -84,7 +84,6 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - If the repository was clean at the start and the edit may conflict with recent remote knowledge-base updates, prefer `git pull --rebase origin master` before editing or immediately before final verification to reduce post-commit conflicts.
 
 7. **Commit and push by default**
-   - Discover the live default branch with `git ls-remote --symref origin HEAD` before pulling/pushing; the `master` examples below are placeholders, not a requirement. Both devnote and wiki may use `main` while local tracking still points to deleted `master`. If the checked-out branch is stale or unrelated, create a detached worktree from the fetched default branch rather than merging unrelated local history into it; push with `HEAD:<default-branch>`.
    - Configure repo identity if missing:
      - `git config user.name "Sanghyuk Jung"`
      - `git config user.email "benelog@gmail.com"`
@@ -107,6 +106,9 @@ Report concisely in Korean:
 - Any important caveat, such as limited source metadata
 
 ## Pitfalls
+
+- Discover the remote default branch before pull/push; do not assume `master`. devnote uses remote `main` (its local checkout may still be named `master` and track `main`). Use `git pull --rebase origin main` and `git push origin HEAD:main` in that case.
+- If `search_files` unexpectedly yields no matches in the Modal volume-backed checkout, verify with a Python `pathlib` content scan before concluding that related notes are absent.
 
 - Do not commit unrelated pre-existing changes.
 - Do not cite raw local markdown paths as if they are public pages. If quoting/citing QMD/benelog files to the user, include the deployed URL when applicable.
