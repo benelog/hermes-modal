@@ -107,9 +107,6 @@ Report concisely in Korean:
 
 ## Pitfalls
 
-- Discover the remote default branch before pull/push; do not assume `master`. devnote uses remote `main` (its local checkout may still be named `master` and track `main`). Use `git pull --rebase origin main` and `git push origin HEAD:main` in that case.
-- If `search_files` unexpectedly yields no matches in the Modal volume-backed checkout, verify with a Python `pathlib` content scan before concluding that related notes are absent.
-
 - Do not commit unrelated pre-existing changes.
 - Do not cite raw local markdown paths as if they are public pages. If quoting/citing QMD/benelog files to the user, include the deployed URL when applicable.
 - For devnote deployed URLs, `content/<slug>.md` maps to `https://devnote.benelog.net/<slug>`; verify with a quick `curl -I`/HTTP status check when first using a slug in a session.
