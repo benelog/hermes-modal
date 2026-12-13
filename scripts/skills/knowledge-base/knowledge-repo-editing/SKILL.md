@@ -78,6 +78,7 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - For plugin/tool summaries, one nested bullet per plugin/tool is often clearer than a prose paragraph.
 
 6. **Verify the edit**
+   - Discover the current branch and remote default branch before pull/push (`git branch --show-current`, `git ls-remote --symref origin HEAD`). The wiki repository uses `main`; substitute the verified branch for `master` in the examples below rather than assuming `master` exists.
    - Run `git diff --check` in the modified repo.
    - Inspect `git diff -- <path>` and ensure only intended lines changed.
    - Run `git status --short` and check for unrelated files.
