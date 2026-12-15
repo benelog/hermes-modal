@@ -78,7 +78,6 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - For plugin/tool summaries, one nested bullet per plugin/tool is often clearer than a prose paragraph.
 
 6. **Verify the edit**
-   - Discover the current branch and remote default branch before pull/push (`git branch --show-current`, `git ls-remote --symref origin HEAD`). The wiki repository uses `main`; substitute the verified branch for `master` in the examples below rather than assuming `master` exists.
    - Run `git diff --check` in the modified repo.
    - Inspect `git diff -- <path>` and ensure only intended lines changed.
    - Run `git status --short` and check for unrelated files.
@@ -90,7 +89,8 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
      - `git config user.email "benelog@gmail.com"`
    - Stage only files modified for this request.
    - Commit with a concise message, e.g. `Add <topic> link summary`, `Update <topic> reference`, or `Add <page> notes`.
-   - Run `git pull --rebase origin master` after committing.
+   - Discover the remote default branch with `git ls-remote --symref origin HEAD` before pulling or pushing; do not assume `master`. Devnote uses remote `main`, even when the local checkout is named `master`.
+   - After committing, run `git pull --rebase origin <remote-default-branch>` and push with `git push origin HEAD:<remote-default-branch>` (for devnote, `main`). The `master` examples below apply only when the remote branch is actually `master`.
      - If a simple conflict occurs only in the file edited for this task, resolve it when the intended merge is obvious: preserve upstream restructuring/renamed headings and insert only the scoped new note/link in the most appropriate surviving section. Then run `git diff --check`, `git add <path>`, and `GIT_EDITOR=true git rebase --continue`.
      - If the conflict affects unrelated content, has ambiguous ordering/meaning, or spans files outside the request scope, stop and report it instead of guessing.
    - Run `git push origin master`.
