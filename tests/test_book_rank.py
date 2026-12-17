@@ -12,6 +12,10 @@ sys.modules["book_rank"] = book_rank  # dataclass가 모듈을 조회하므로 �
 spec.loader.exec_module(book_rank)
 
 YES24_PRODUCT = """
+<span class="gd_sellNum">
+    <em class="divi">|</em>
+    판매지수 1,738 <a href="javascript:void(0);" class="bgYUI ico_comm ico_help">판매지수란?</a>
+</span>
 <script>
 $.get("/Product/addModules/BestSellerRank_Book/199971666/?categoryNumber=001001003032004&FreePrice=N", function (data) {
 </script>
@@ -55,6 +59,20 @@ class ParserTests(unittest.TestCase):
         get = fake_get({"addModules": YES24_MODULE, "goods/199971666": YES24_PRODUCT})
         r = book_rank.fetch_yes24("https://www.yes24.com/product/goods/199971666", get)
         self.assertEqual((r.category, r.rank, r.note), ("IT 모바일", 84, "IT 모바일 top100 1주"))
+        self.assertEqual(r.sales_index, 1738)
+
+    def test_yes24_keeps_sales_index_when_rank_module_fails(self):
+        def get(url, referer=None, headers=None):
+            if "addModules" in url:
+                raise TimeoutError("timed out")
+            return YES24_PRODUCT
+
+        r = book_rank.fetch_yes24("https://www.yes24.com/product/goods/199971666", get)
+        self.assertEqual((r.rank, r.sales_index), (None, 1738))
+        self.assertIn("TimeoutError", r.error)
+
+    def test_yes24_sales_index_missing(self):
+        self.assertIsNone(book_rank.parse_yes24_sales_index("<a>판매지수란?</a>"))
 
     def test_yes24_empty_module_means_no_rank(self):
         r = book_rank.parse_yes24_rank("")
@@ -166,6 +184,24 @@ class HistoryTests(unittest.TestCase):
         self.assertLess(page.index("2026-11-18"), page.index("2026-11-17"))
         self.assertIn("부문 변경: 컴퓨터/모바일 → 프로그래밍 언어", page)
         self.assertIn('class="changed"', page)
+
+    def test_sales_index_shown_with_delta_even_without_rank(self):
+        recs = self.build()  # 판매지수 수집 이전 기록
+        self.assertNotIn("sales_index", recs[-1]["stores"]["yes24"])
+        days = [
+            ("2026-11-19", rank("IT 모바일", 84, sales_index=1700)),
+            ("2026-11-20", rank(None, None, sales_index=1738)),
+            ("2026-11-21", rank(None, None, error="x", sales_index=700)),
+        ]
+        for date, result in days:
+            recs = book_rank.upsert_record(recs, date, {"yes24": result}, "t")
+        first, second, third = [r["stores"]["yes24"] for r in book_rank.annotate(recs)[-3:]]
+        self.assertNotIn("sales_delta", first)
+        self.assertEqual((second["sales_delta"], third["sales_delta"]), (38, -1038))
+        page = book_rank.render_html(recs)
+        self.assertIn('<div class="sales">판매지수 1,700</div>', page)
+        self.assertIn('순위 없음<div class="sales">판매지수 1,738 <span class="delta up">▲38</span></div>', page)
+        self.assertIn('수집 실패<div class="sales">판매지수 700 <span class="delta down">▼1,038</span></div>', page)
 
     def test_html_empty_history(self):
         self.assertIn("아직 수집된 기록이 없습니다", book_rank.render_html([]))

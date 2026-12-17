@@ -1,7 +1,7 @@
 """온라인 서점(YES24·교보문고·알라딘) 베스트셀러 순위 수집기.
 
 매일 아침 Modal 스케줄러(`modal_app.py::book_rank_tick`)가 호출한다.
-- 각 서점 상품 페이지에서 "부문 + 순위"를 읽는다.
+- 각 서점 상품 페이지에서 "부문 + 순위"를 읽는다. YES24는 판매지수도 읽는다.
 - 날짜별 이력을 JSON 파일(Modal Volume)에 쌓는다.
 - 전날 대비 순위 변동과 집계 부문 변경을 감지해 Telegram 메시지로 만든다.
 - 날짜별 순위 표 HTML 페이지를 렌더링한다(`book_rank_page`).
@@ -70,6 +70,7 @@ class StoreRank:
     note: str | None = None  # 부가 정보(예: "IT 모바일 top100 1주")
     error: str | None = None  # 수집 실패 사유
     manual: bool = False  # 메신저로 수동 입력한 값
+    sales_index: int | None = None  # YES24 판매지수(순위권 밖이어도 제공된다)
 
     def label(self) -> str:
         if self.error:
@@ -121,6 +122,12 @@ def parse_yes24_module_url(product_html: str, product_url: str) -> str | None:
     if not m:
         return None
     return urllib.parse.urljoin(product_url, html.unescape(m.group(1)))
+
+
+def parse_yes24_sales_index(product_html: str) -> int | None:
+    """<span class="gd_sellNum"> … 판매지수 1,738 <a …>판매지수란?</a>"""
+    m = re.search(r"gd_sellNum.{0,300}?판매지수\s*(\d[\d,]*)", product_html, re.S)
+    return int(m.group(1).replace(",", "")) if m else None
 
 
 def parse_yes24_rank(module_html: str) -> StoreRank:
@@ -177,8 +184,14 @@ def fetch_yes24(url: str, get: Callable[..., str] = http_get) -> StoreRank:
     page = get(url)
     module_url = parse_yes24_module_url(page, url)
     if not module_url:
-        return StoreRank("yes24", error="순위 모듈 URL을 찾지 못함")
-    return parse_yes24_rank(get(module_url, referer=url))
+        result = StoreRank("yes24", error="순위 모듈 URL을 찾지 못함")
+    else:
+        try:
+            result = parse_yes24_rank(get(module_url, referer=url))
+        except Exception as exc:  # 순위 모듈이 실패해도 판매지수는 남긴다
+            result = StoreRank("yes24", error=f"{type(exc).__name__}: {exc}"[:200])
+    result.sales_index = parse_yes24_sales_index(page)
+    return result
 
 
 def fetch_aladin(url: str, get: Callable[..., str] = http_get) -> StoreRank:
@@ -249,6 +262,8 @@ def _entry(result: StoreRank) -> dict:
     entry = {f: v for f, v in asdict(result).items() if f != "store"}
     if not entry["manual"]:
         del entry["manual"]
+    if entry["sales_index"] is None:
+        del entry["sales_index"]
     return entry
 
 
@@ -317,8 +332,19 @@ def _previous_ok(records: list[dict], date: str, store: str) -> dict | None:
     return None
 
 
+def _previous_sales_index(records: list[dict], date: str, store: str) -> int | None:
+    """date 이전의 가장 최근 판매지수. 순위 수집 성패와는 무관하다."""
+    for rec in reversed(records):
+        if rec["date"] >= date:
+            continue
+        value = (rec.get("stores", {}).get(store) or {}).get("sales_index")
+        if value is not None:
+            return value
+    return None
+
+
 def annotate(records: list[dict]) -> list[dict]:
-    """각 기록/서점에 전날 대비 변동(delta)과 부문 변경(category_changed_from)을 붙인다."""
+    """각 기록/서점에 전날 대비 변동(delta, sales_delta)과 부문 변경(category_changed_from)을 붙인다."""
     out = []
     for rec in records:
         stores = {}
@@ -337,6 +363,10 @@ def annotate(records: list[dict]) -> list[dict]:
                     entry["delta"] = prev["rank"] - entry["rank"]
                 if prev.get("rank") is not None and entry.get("rank") is None:
                     entry["dropped_out"] = True
+            if entry.get("sales_index") is not None:
+                prev_sales = _previous_sales_index(records, rec["date"], key)
+                if prev_sales is not None:
+                    entry["sales_delta"] = entry["sales_index"] - prev_sales
             stores[key] = entry
         out.append({**rec, "stores": stores})
     return out
@@ -345,15 +375,27 @@ def annotate(records: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------- 출력
 
 
-def _delta_text(entry: dict) -> str:
-    d = entry.get("delta")
+def _delta_text(d: int | None) -> str:
     if d is None:
         return ""
     if d > 0:
-        return f"▲{d}"
+        return f"▲{d:,}"
     if d < 0:
-        return f"▼{-d}"
+        return f"▼{-d:,}"
     return "-"
+
+
+def _delta_html(d: int | None) -> str:
+    if d is None:
+        return ""
+    cls = "up" if d > 0 else "down" if d < 0 else "same"
+    return f' <span class="delta {cls}">{_delta_text(d)}</span>'
+
+
+def _sales_html(entry: dict) -> str:
+    if entry.get("sales_index") is None:
+        return ""
+    return f'<div class="sales">판매지수 {entry["sales_index"]:,}{_delta_html(entry.get("sales_delta"))}</div>'
 
 
 def _entry_label(entry: dict) -> str:
@@ -376,7 +418,7 @@ def format_telegram_message(records: list[dict], date: str, page_url: str | None
     for key, name, url in STORES:
         entry = rec["stores"].get(key, {"error": "기록 없음"})
         line = f"• {name}: {_entry_label(entry)}"
-        delta = _delta_text(entry)
+        delta = _delta_text(entry.get("delta"))
         if delta:
             line += f" ({delta})"
         if entry.get("dropped_out"):
@@ -408,25 +450,23 @@ def render_html(records: list[dict]) -> str:
             if not entry:
                 cells.append('<td class="empty">-</td>')
                 continue
+            sales = _sales_html(entry)
             if entry.get("error"):
-                cells.append(f'<td class="fail" title="{html.escape(entry["error"])}">수집 실패</td>')
+                cells.append(f'<td class="fail" title="{html.escape(entry["error"])}">수집 실패{sales}</td>')
                 continue
             if entry.get("rank") is None:
-                cells.append('<td class="empty">순위 없음</td>')
+                cells.append('<td class="empty">순위 없음' + sales + "</td>")
                 continue
             cat = html.escape(entry.get("category") or "")
             period = entry.get("note") if entry.get("note") in ("일간", "주간", "월간") else None
-            delta = _delta_text(entry)
-            delta_cls = "up" if (entry.get("delta") or 0) > 0 else "down" if (entry.get("delta") or 0) < 0 else "same"
             changed = entry.get("category_changed_from")
             cls = ' class="changed"' if changed else ""
-            inner = f'<span class="rank">{entry["rank"]}위</span>'
-            if delta:
-                inner += f' <span class="delta {delta_cls}">{delta}</span>'
+            inner = f'<span class="rank">{entry["rank"]}위</span>{_delta_html(entry.get("delta"))}'
             manual = " · 수동" if entry.get("manual") else ""
             inner += f'<div class="cat">{cat}{" · " + period if period else ""}{manual}</div>'
             if changed:
                 inner += f'<div class="chg">부문 변경: {html.escape(changed)} → {cat}</div>'
+            inner += sales
             cells.append(f"<td{cls}>{inner}</td>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
 
@@ -454,6 +494,7 @@ thead th {{ background:var(--head); font-size:13px; position:sticky; top:0; }}
 tbody th {{ font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums; }}
 .rank {{ font-weight:700; font-variant-numeric:tabular-nums; }}
 .cat {{ color:var(--muted); font-size:12px; }}
+.sales {{ color:var(--fg); font-size:12px; font-variant-numeric:tabular-nums; }}
 .delta {{ font-size:12px; font-variant-numeric:tabular-nums; }}
 .up {{ color:var(--up); }} .down {{ color:var(--down); }} .same {{ color:var(--muted); }}
 td.changed {{ background:var(--warn-bg); }}
@@ -462,7 +503,7 @@ td.fail, td.empty {{ color:var(--muted); font-size:13px; }}
 </style></head>
 <body><main>
 <h1>{html.escape(BOOK_TITLE)}</h1>
-<p class="sub">매일 07:00(KST) 수집 · 서점별 베스트셀러 부문과 순위 · ▲/▼는 직전 수집 대비(같은 부문일 때만) · 노란 칸은 집계 부문 변경 · <a href="{PUBLISHER_URL}">도서 소개</a></p>
+<p class="sub">매일 07:00(KST) 수집 · 서점별 베스트셀러 부문과 순위, YES24 판매지수 · ▲/▼는 직전 수집 대비(순위는 같은 부문일 때만) · 노란 칸은 집계 부문 변경 · <a href="{PUBLISHER_URL}">도서 소개</a></p>
 <div class="wrap"><table>
 <thead><tr><th scope="col">날짜</th>{head}</tr></thead>
 <tbody>
