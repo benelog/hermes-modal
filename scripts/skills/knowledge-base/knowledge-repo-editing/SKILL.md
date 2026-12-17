@@ -84,7 +84,6 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - If the repository was clean at the start and the edit may conflict with recent remote knowledge-base updates, prefer `git pull --rebase origin master` before editing or immediately before final verification to reduce post-commit conflicts.
 
 7. **Commit and push by default**
-   - Discover the actual branch before pull/push (`git branch --show-current` and repository guidance). The wiki repository uses `main` (also declared in `site.yaml`); substitute `main` for the `master` examples below. Do not assume all knowledge repositories use `master`.
    - Configure repo identity if missing:
      - `git config user.name "Sanghyuk Jung"`
      - `git config user.email "benelog@gmail.com"`
