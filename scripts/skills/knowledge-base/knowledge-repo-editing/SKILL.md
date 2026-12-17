@@ -84,13 +84,13 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - If the repository was clean at the start and the edit may conflict with recent remote knowledge-base updates, prefer `git pull --rebase origin master` before editing or immediately before final verification to reduce post-commit conflicts.
 
 7. **Commit and push by default**
+   - Discover the actual branch before pull/push (`git branch --show-current` and repository guidance). The wiki repository uses `main` (also declared in `site.yaml`); substitute `main` for the `master` examples below. Do not assume all knowledge repositories use `master`.
    - Configure repo identity if missing:
      - `git config user.name "Sanghyuk Jung"`
      - `git config user.email "benelog@gmail.com"`
    - Stage only files modified for this request.
    - Commit with a concise message, e.g. `Add <topic> link summary`, `Update <topic> reference`, or `Add <page> notes`.
-   - Discover the remote default branch with `git ls-remote --symref origin HEAD` before pulling or pushing; do not assume `master`. Devnote uses remote `main`, even when the local checkout is named `master`.
-   - After committing, run `git pull --rebase origin <remote-default-branch>` and push with `git push origin HEAD:<remote-default-branch>` (for devnote, `main`). The `master` examples below apply only when the remote branch is actually `master`.
+   - Run `git pull --rebase origin master` after committing.
      - If a simple conflict occurs only in the file edited for this task, resolve it when the intended merge is obvious: preserve upstream restructuring/renamed headings and insert only the scoped new note/link in the most appropriate surviving section. Then run `git diff --check`, `git add <path>`, and `GIT_EDITOR=true git rebase --continue`.
      - If the conflict affects unrelated content, has ambiguous ordering/meaning, or spans files outside the request scope, stop and report it instead of guessing.
    - Run `git push origin master`.
