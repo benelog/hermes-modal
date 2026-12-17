@@ -61,7 +61,10 @@ image = (
         f"uv pip install --system --no-deps -e {HERMES_SRC}",
         # 1.0은 ruamel.yaml만 쓰므로 prepare_runtime.py가 쓰는 PyYAML은 따로 넣는다.
         "uv pip install --system pyyaml==6.0.3",
-        "python -c 'import modal, telegram, yaml' && hermes --version",
+        # hermes를 실행하면 HERMES_HOME이 만들어진다. 이미지에 /root/.hermes가 남으면 볼륨을
+        # 마운트하지 못해 컨테이너가 뜨지 않으므로 임시 경로에서 돌리고 비어 있는지 확인한다.
+        "python -c 'import modal, telegram, yaml' && HERMES_HOME=/tmp/hermes-build hermes --version",
+        f"rm -rf /tmp/hermes-build {HERMES_HOME} && test ! -e {HERMES_HOME}",
     )
     .add_local_dir("scripts", remote_path="/opt/hermes-modal/scripts")
 )
@@ -96,6 +99,9 @@ common_env = {
     # 실행 중에 기본 카탈로그 플러그인(google, weixin, qqbot 등)이나 의존성을 내려받지 않게 한다.
     # 필요한 것은 이미지에 고정해 넣는다.
     "HERMES_DISABLE_LAZY_INSTALLS": "1",
+    # 지정하지 않으면 Hermes가 임시 디렉터리를 HERMES_HOME/cache/scratch(볼륨)로 잡는다. Modal
+    # 볼륨은 Unix 소켓을 지원하지 않아 제어 소켓을 못 만들고 gateway가 시작하자마자 종료된다.
+    "TMPDIR": "/tmp",
 }
 
 
