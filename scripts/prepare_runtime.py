@@ -165,140 +165,6 @@ def sync_plugins_dir() -> None:
     sync_image_dir(PLUGINS_SOURCE, HERMES_HOME / "plugins")
 
 
-def patch_hermes_skill_command_path_filter() -> None:
-    """Patch Hermes' Telegram skill menu filter for Modal volume paths.
-
-    Hermes Agent v0.12.0 compares raw skill paths from get_skill_commands()
-    against SKILLS_DIR.resolve(). In Modal, /root/.hermes/skills resolves to a
-    /__modal/volumes/... path, while get_skill_commands() returns the raw
-    /root/.hermes/skills/... path. The raw string prefix comparison therefore
-    drops every skill command from Telegram's menu, including /english.
-    """
-    try:
-        import hermes_cli.commands as commands
-    except Exception as exc:
-        print(f"skipped Hermes skill command path patch: import failed: {exc}")
-        return
-
-    target = Path(commands.__file__)
-    try:
-        text = target.read_text(encoding="utf-8")
-    except Exception as exc:
-        print(f"skipped Hermes skill command path patch: read failed: {exc}")
-        return
-
-    marker = "# Modal path-resolution patch for skill command menu"
-    if marker in text:
-        return
-
-    old = '''            skill_path = info.get("skill_md_path", "")
-            if not skill_path.startswith(_skills_dir):
-                continue
-            if skill_path.startswith(_hub_dir):
-                continue
-'''
-    new = '''            skill_path_raw = info.get("skill_md_path", "")
-            # Modal path-resolution patch for skill command menu: compare
-            # resolved paths because /root/.hermes/skills may be backed by a
-            # /__modal/volumes/... mount while skill_commands stores raw paths.
-            try:
-                skill_path = str(__import__("pathlib").Path(skill_path_raw).resolve())
-            except Exception:
-                skill_path = str(skill_path_raw)
-            if not skill_path.startswith(_skills_dir):
-                continue
-            if skill_path.startswith(_hub_dir):
-                continue
-'''
-    if old not in text:
-        print("skipped Hermes skill command path patch: target block not found")
-        return
-
-    target.write_text(text.replace(old, new, 1), encoding="utf-8")
-    print(f"patched {target} for Modal skill command menu paths")
-
-
-def patch_openai_parse_response_none_output() -> None:
-    """Coerce a missing Response.output to [] in openai.lib._parsing._responses.
-
-    The ChatGPT Codex backend (chatgpt.com/backend-api/codex) can emit a
-    `response.completed` SSE event whose payload has `output=null`. The OpenAI
-    SDK's parse_response() does `for output in response.output:` with no None
-    guard, so the whole stream raises TypeError mid-event. hermes-agent already
-    has a safety net at run_agent.py:5197 that re-synthesizes the response from
-    accumulated text deltas when output is an empty list — but it never runs
-    because the SDK crashes first. This patch flips None to [] so the
-    downstream backfill path can fire.
-    """
-    try:
-        from openai.lib._parsing import _responses as openai_parse_responses
-    except Exception as exc:
-        print(f"skipped openai parse_response None-output patch: import failed: {exc}")
-        return
-
-    target = Path(openai_parse_responses.__file__)
-    try:
-        text = target.read_text(encoding="utf-8")
-    except Exception as exc:
-        print(f"skipped openai parse_response None-output patch: read failed: {exc}")
-        return
-
-    marker = "# Modal patch: tolerate None Response.output"
-    if marker in text:
-        return
-
-    old = "    for output in response.output:"
-    new = (
-        "    # Modal patch: tolerate None Response.output from chatgpt.com codex backend\n"
-        "    for output in (response.output or []):"
-    )
-    if old not in text:
-        print("skipped openai parse_response None-output patch: target line not found")
-        return
-
-    target.write_text(text.replace(old, new, 1), encoding="utf-8")
-    print(f"patched {target} to tolerate None Response.output")
-
-
-def patch_hermes_non_retryable_traceback() -> None:
-    """Add exc_info=True to the non-retryable client error log.
-
-    hermes-agent logs `Non-retryable client error: ...` at ERROR level with no
-    traceback (only the DEBUG-level outer-loop handler captures exc_info).
-    Without the traceback we can't locate the actual TypeError/ValueError that
-    triggered the abort path. This patch flips exc_info on so Modal logs show
-    the full stack trace on the next failure.
-    """
-    try:
-        import run_agent
-    except Exception as exc:
-        print(f"skipped Hermes non-retryable traceback patch: import failed: {exc}")
-        return
-
-    target = Path(run_agent.__file__)
-    try:
-        text = target.read_text(encoding="utf-8")
-    except Exception as exc:
-        print(f"skipped Hermes non-retryable traceback patch: read failed: {exc}")
-        return
-
-    marker = "# Modal patch: surface traceback for non-retryable client errors"
-    if marker in text:
-        return
-
-    old = '                        logging.error(f"{self.log_prefix}Non-retryable client error: {api_error}")'
-    new = (
-        '                        # Modal patch: surface traceback for non-retryable client errors\n'
-        '                        logging.error(f"{self.log_prefix}Non-retryable client error: {api_error}", exc_info=True)'
-    )
-    if old not in text:
-        print("skipped Hermes non-retryable traceback patch: target line not found")
-        return
-
-    target.write_text(text.replace(old, new, 1), encoding="utf-8")
-    print(f"patched {target} to log traceback on non-retryable client errors")
-
-
 def write_hermes_config() -> None:
     config_path = HERMES_HOME / "config.yaml"
     if config_path.exists() and os.environ.get("HERMES_MODAL_OVERWRITE_CONFIG", "").lower() not in {"1", "true", "yes"}:
@@ -351,18 +217,21 @@ def write_hermes_config() -> None:
         },
         "toolsets": ["hermes-cli"],
         "security": {
-            "tirith_enabled": False,
             "redact_secrets": True,
         },
         "quick_commands": {
             "english": {
                 "type": "exec",
-                "command": "(HERMES_ACCEPT_HOOKS=1 /usr/local/bin/hermes cron run 157db4a4b6c3 && HERMES_ACCEPT_HOOKS=1 /usr/local/bin/hermes cron tick) >/tmp/hermes-english-cron-trigger.log 2>&1 & echo '영어학습 cronjob 실행을 요청했습니다. 잠시 후 결과가 이 채팅으로 도착합니다.'",
+                # Hermes 1.0부터 `cron run`이 작업을 끝까지 직접 실행하고 전송한다(뒤따르던 `cron tick`은 불필요).
+                "command": "HERMES_ACCEPT_HOOKS=1 /usr/local/bin/hermes cron run 157db4a4b6c3 >/tmp/hermes-english-cron-trigger.log 2>&1 & echo '영어학습 cronjob 실행을 요청했습니다. 잠시 후 결과가 이 채팅으로 도착합니다.'",
             },
         },
         # 사용자 플러그인은 opt-in. book-rank: /kyobo 교보문고 순위 수동 기록
         "plugins": {"enabled": ["book-rank"]},
-        "_config_version": 22,
+        # 1.0의 기본값(14일/30일)은 한 달 안 쓴 스킬을 .archive로 옮기고, 그러면 autocommit 훅이
+        # git에서도 지운다. 0.17 때의 기간(30일/90일)을 유지한다.
+        "curator": {"stale_after_days": 30, "archive_after_days": 90},
+        "_config_version": 59,
     }
 
     config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -489,9 +358,6 @@ def main() -> None:
     sync_hooks_dir()
     sync_cron_scripts_dir()
     sync_plugins_dir()
-    patch_hermes_skill_command_path_filter()
-    patch_hermes_non_retryable_traceback()
-    patch_openai_parse_response_none_output()
     write_hermes_config()
     write_env_file()
 

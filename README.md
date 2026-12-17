@@ -174,6 +174,14 @@ Telegram에서 봇에게 메시지를 보내서 end-to-end로 확인합니다.
 - runtime에서 만들어진 skill은 `agent:end` hook이 `commit_skills` function을 호출해 이 repo에 자동 push합니다. 최근 커밋의 `Sync skills from Modal volume`이 그 결과입니다.
 - 현재 `HERMES_MODEL_PROVIDER=openai-codex` + `HERMES_AUTH_JSON_B64` 복사 방식입니다. OAuth 토큰 만료/갱신 이슈가 생기면 OpenRouter/Anthropic/API-key provider로 바꾸는 편이 더 안정적입니다.
 
+## Hermes 버전 올리기
+
+Hermes 버전은 `modal_app.py`의 `HERMES_VERSION`(태그)과 `HERMES_COMMIT`(그 태그의 커밋)으로 고정합니다. 둘을 함께 바꾸고, 새 버전의 `pm/lock.json`에 적힌 uv 버전이 달라졌으면 이미지의 `uv==` 고정도 맞춥니다.
+
+- `hermes-home` 볼륨의 `state.db`는 새 버전이 처음 뜰 때 스키마가 바뀌고, 되돌리는 기능은 없습니다. 배포 직전에 볼륨을 백업하세요. 되돌릴 때는 코드와 볼륨을 함께 되돌려야 합니다.
+- 새 버전의 설정 스키마 번호(`hermes_cli/config_defaults.py`의 `_config_version`)를 확인해 `prepare_runtime.py`의 `_config_version`을 맞춥니다.
+- 0.17.0 → 1.0.6(2026-12-17) 때 쓴 백업 볼륨은 `hermes-home-backup-20261217`입니다. 1.0.6이 문제없이 자리 잡으면 지워도 됩니다.
+
 ## 문제 해결
 
 ### Telegram webhook secret 오류

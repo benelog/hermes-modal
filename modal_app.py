@@ -31,19 +31,37 @@ workspace_volume = modal.Volume.from_name("hermes-workspace", create_if_missing=
 qmd_cache_volume = modal.Volume.from_name("qmd-cache", create_if_missing=True)
 qmd_config_volume = modal.Volume.from_name("qmd-config", create_if_missing=True)
 
-# Keep these package versions close to the currently-working local setup.
+# Hermes는 1.0부터 wheel 빌드를 막아 두어 `pip install git+https://...`로 설치할 수 없고,
+# 의존성도 전부 Python 3.14 조건이 걸려 있다(3.11에 깔면 의존성 없이 설치된다). 그래서 공식
+# 지원 방식인 소스 checkout + uv.lock 고정 의존성 + editable 설치를 쓴다.
+# 올릴 때는 태그와 커밋을 함께 바꾼다. 커밋이 다르면 이미지 빌드가 실패한다.
+HERMES_VERSION = "v1.0.6"
+HERMES_COMMIT = "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0"
+HERMES_SRC = "/opt/hermes-agent"
+
 image = (
-    modal.Image.debian_slim(python_version="3.11")
+    modal.Image.debian_slim(python_version="3.14")
     .apt_install("bash", "ca-certificates", "curl", "git", "openssh-client")
     .run_commands(
         "curl -fsSL https://deb.nodesource.com/setup_22.x | bash -",
         "apt-get install -y nodejs",
         "npm install -g kqmd@2.1.0-kqmd.1",
     )
-    .pip_install(
-        "hermes-agent[messaging,mcp,cron,cli] @ git+https://github.com/NousResearch/hermes-agent.git",
-        "modal>=1.0.0,<2",
-        "fastapi[standard]",
+    .run_commands(
+        # 이미지에 깔린 uv는 uv.lock 형식을 못 읽는다. Hermes가 쓰는 버전(pm/lock.json)에 맞춘다.
+        "python -m pip install uv==0.13.5",
+        f"git clone --depth 1 --branch {HERMES_VERSION} "
+        f"https://github.com/NousResearch/hermes-agent.git {HERMES_SRC}",
+        f'test "$(git -C {HERMES_SRC} rev-parse HEAD)" = "{HERMES_COMMIT}"',
+        # modal은 gateway 안에서 도는 book-rank 플러그인(/kyobo)이 쓴다.
+        f"cd {HERMES_SRC} && uv export --frozen --no-emit-project "
+        "--extra messaging --extra mcp --extra modal -o /tmp/hermes-requirements.txt",
+        # 목록은 uv.lock에서 override까지 풀린 전체 집합이므로 다시 해석하지 않는다(--no-deps).
+        "uv pip install --system --no-deps -r /tmp/hermes-requirements.txt",
+        f"uv pip install --system --no-deps -e {HERMES_SRC}",
+        # 1.0은 ruamel.yaml만 쓰므로 prepare_runtime.py가 쓰는 PyYAML은 따로 넣는다.
+        "uv pip install --system pyyaml==6.0.3",
+        "python -c 'import modal, telegram, yaml' && hermes --version",
     )
     .add_local_dir("scripts", remote_path="/opt/hermes-modal/scripts")
 )
@@ -72,6 +90,12 @@ common_env = {
     # Force prepare_runtime.py to rewrite config.yaml on each container start
     # so changes in scripts/prepare_runtime.py reach the deployed runtime.
     "HERMES_MODAL_OVERWRITE_CONFIG": "1",
+    # gateway는 시작할 때마다 번들 스킬을 HERMES_HOME/skills로 복사한다. 그대로 두면
+    # skills-autocommit 훅이 그 스킬들을 이 저장소에 푸시하므로, 없는 경로를 가리켜 끈다.
+    "HERMES_BUNDLED_SKILLS": "/opt/hermes-modal/no-bundled-skills",
+    # 실행 중에 기본 카탈로그 플러그인(google, weixin, qqbot 등)이나 의존성을 내려받지 않게 한다.
+    # 필요한 것은 이미지에 고정해 넣는다.
+    "HERMES_DISABLE_LAZY_INSTALLS": "1",
 }
 
 
