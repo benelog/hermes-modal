@@ -202,6 +202,9 @@ class HistoryTests(unittest.TestCase):
         self.assertIn('<div class="sales">판매지수 1,700</div>', page)
         self.assertIn('순위 없음<div class="sales">판매지수 1,738 <span class="delta up">▲38</span></div>', page)
         self.assertIn('수집 실패<div class="sales">판매지수 700 <span class="delta down">▼1,038</span></div>', page)
+        self.assertIn("84위 (-)\n  ↳ 판매지수 1,700\n", book_rank.format_telegram_message(recs, "2026-11-19"))
+        self.assertIn("순위 없음 (순위권 이탈)\n  ↳ 판매지수 1,738 (▲38)\n", book_rank.format_telegram_message(recs, "2026-11-20"))
+        self.assertIn("\n  ↳ 판매지수 700 (▼1,038)\n", book_rank.format_telegram_message(recs, "2026-11-21"))
 
     def test_html_empty_history(self):
         self.assertIn("아직 수집된 기록이 없습니다", book_rank.render_html([]))

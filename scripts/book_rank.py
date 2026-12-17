@@ -431,6 +431,11 @@ def format_telegram_message(records: list[dict], date: str, page_url: str | None
             line += f"\n  ↳ 확인: {url}"
             if key == "kyobo":
                 line += "\n  ↳ /kyobo 117 처럼 보내면 기록됩니다"
+        if entry.get("sales_index") is not None:
+            line += f"\n  ↳ 판매지수 {entry['sales_index']:,}"
+            sales_delta = _delta_text(entry.get("sales_delta"))
+            if sales_delta:
+                line += f" ({sales_delta})"
         lines.append(line)
         if entry.get("category_changed_from"):
             changes.append(f"• {name}: {entry['category_changed_from']} → {entry.get('category')}")
