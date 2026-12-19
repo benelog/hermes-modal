@@ -84,6 +84,7 @@ Default to `devnote` only when the user names devnote or the topic is clearly de
    - If the repository was clean at the start and the edit may conflict with recent remote knowledge-base updates, prefer `git pull --rebase origin master` before editing or immediately before final verification to reduce post-commit conflicts.
 
 7. **Commit and push by default**
+   - Discover the remote default with `git ls-remote --symref origin HEAD`; local branch names and `origin/HEAD` can be stale after a rename. If a master-only fetch refspec leaves `origin/main` stale, fetch `main` explicitly and inspect `FETCH_HEAD`. When local HEAD is its ancestor, fast-forward with `git merge --ff-only FETCH_HEAD`, then push the scoped commit with `git push origin HEAD:main`. Do not recreate a deleted remote master branch or overwrite unrelated history.
    - Configure repo identity if missing:
      - `git config user.name "Sanghyuk Jung"`
      - `git config user.email "benelog@gmail.com"`
