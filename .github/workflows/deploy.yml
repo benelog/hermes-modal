@@ -34,6 +34,9 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,24 +45,9 @@ jobs:
         with:
           python-version: "3.14"
       - run: python -m pip install modal==1.7.1 pyyaml==6.0.3
+      - name: 배포 전 컨테이너 기록
+        run: .github/scripts/gateway_check.sh before "$RUNNER_TEMP/containers.txt"
       - name: Modal 배포
-        env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: ./deploy.sh -y
-      - name: gateway가 응답하는지 확인
-        # 없는 경로라서 gateway가 떠 있으면 404를 준다(cron_tick의 핑과 같은 주소).
-        # Modal이 함수까지 넘기지 못한 404와 구별하려고 modal-function-call-id 헤더도 본다.
-        env:
-          URL: https://benelog--hermes-telegram-gateway-gateway.modal.run/cron-wake
-        run: |
-          for i in 1 2 3 4 5; do
-            status=$(curl -sL -m 180 -o /dev/null -D headers.txt -w '%{http_code}' "$URL" || true)
-            echo "시도 $i: HTTP $status"
-            if [ "$status" = 404 ] && grep -qi '^modal-function-call-id:' headers.txt; then
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::배포한 gateway가 응답하지 않습니다. Modal 로그를 확인하세요."
-          exit 1
+      - name: 새 gateway가 응답하는지 확인
+        run: .github/scripts/gateway_check.sh after "$RUNNER_TEMP/containers.txt"
