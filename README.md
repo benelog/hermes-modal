@@ -162,6 +162,23 @@ modal run modal_app.py::doctor
 
 Telegram에서 봇에게 메시지를 보내서 end-to-end로 확인합니다.
 
+## 배포 자동화
+
+`release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트하고 Modal에 배포한 뒤 gateway가 응답하는지 확인합니다. `main`에 push하면 테스트만 합니다. 봇이 스킬 커밋을 `main`에 자동으로 push하므로 `main`에서는 배포하지 않습니다.
+
+```bash
+./release.sh
+```
+
+처음 한 번은 Modal 토큰을 GitHub의 `production` 환경에 넣어야 합니다. 토큰은 Modal 웹 화면의 Settings → API Tokens에서 배포용으로 따로 만듭니다. `production` 환경은 `release` 브랜치에서만 쓸 수 있습니다.
+
+```bash
+gh secret set MODAL_TOKEN_ID --env production --repo benelog/hermes-modal
+gh secret set MODAL_TOKEN_SECRET --env production --repo benelog/hermes-modal
+```
+
+모델은 `modal_app.py`의 `common_env`에 있는 `HERMES_MODEL`로 정합니다. Modal Secret의 `HERMES_MODEL`보다 우선하므로, 모델을 바꿀 때는 이 값을 고치고 배포합니다.
+
 ## 운영 메모
 
 - `min_containers`는 지정하지 않았습니다. Telegram 메시지가 들어올 때만 container가 켜지고, 유휴 상태가 `scaledown_window`(현재 600초) 동안 이어지면 자동 종료됩니다. 24/7 과금을 피하려는 설정입니다.

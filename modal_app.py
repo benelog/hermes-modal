@@ -90,6 +90,8 @@ common_env = {
     "HERMES_TELEGRAM_DISABLE_FALLBACK_IPS": "1",
     # Use qmd's local GGUF models on CPU unless you override via secret/env.
     "QMD_LLAMA_GPU": "false",
+    # 모델은 여기서 정한다. env는 Secret보다 나중에 적용되므로 Secret의 HERMES_MODEL은 무시된다.
+    "HERMES_MODEL": "gpt-6.3-astra",
     # Force prepare_runtime.py to rewrite config.yaml on each container start
     # so changes in scripts/prepare_runtime.py reach the deployed runtime.
     "HERMES_MODAL_OVERWRITE_CONFIG": "1",
